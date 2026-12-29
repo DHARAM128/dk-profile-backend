@@ -5,8 +5,10 @@ import { User } from "../users/user.model.js";
 
 interface RegisterPayload {
   name?: unknown;
+  fullName?: unknown;
   email?: unknown;
   password?: unknown;
+  confirmPassword?: unknown;
 }
 
 interface LoginPayload {
@@ -16,6 +18,19 @@ interface LoginPayload {
 
 const isNonEmptyString = (value: unknown): value is string =>
   typeof value === "string" && value.trim().length > 0;
+
+const validatePassword = (password: string): string | null => {
+  if (password.length < 8) {
+    return "Password must be at least 8 characters long";
+  }
+  if (!/[A-Z]/.test(password)) {
+    return "Password must contain at least one uppercase letter";
+  }
+  if (!/[^A-Za-z0-9]/.test(password)) {
+    return "Password must contain at least one special symbol";
+  }
+  return null;
+};
 
 const signToken = (userId: string, role: string): string => {
   const secret = process.env.JWT_SECRET;
@@ -29,20 +44,35 @@ const signToken = (userId: string, role: string): string => {
 
 export const register = async (req: Request, res: Response): Promise<void> => {
   try {
-    const { name, email, password } = req.body as RegisterPayload;
+    const { name, fullName, email, password, confirmPassword } = req.body as RegisterPayload;
+    const resolvedName = isNonEmptyString(fullName) ? fullName : name;
 
-    if (!isNonEmptyString(name) || !isNonEmptyString(email) || typeof password !== "string") {
+    if (
+      !isNonEmptyString(resolvedName) ||
+      !isNonEmptyString(email) ||
+      typeof password !== "string" ||
+      typeof confirmPassword !== "string"
+    ) {
       res.status(400).json({
         success: false,
-        message: "name, email, and password are required",
+        message: "fullName (or name), email, password, and confirmPassword are required",
       });
       return;
     }
 
-    if (password.length < 6) {
+    const passwordError = validatePassword(password);
+    if (passwordError) {
       res.status(400).json({
         success: false,
-        message: "Password must be at least 6 characters",
+        message: passwordError,
+      });
+      return;
+    }
+
+    if (password !== confirmPassword) {
+      res.status(400).json({
+        success: false,
+        message: "Password and confirm password do not match",
       });
       return;
     }
@@ -58,7 +88,7 @@ export const register = async (req: Request, res: Response): Promise<void> => {
     }
 
     const user = await User.create({
-      name: name.trim(),
+      name: resolvedName.trim(),
       email: normalizedEmail,
       password,
     });
